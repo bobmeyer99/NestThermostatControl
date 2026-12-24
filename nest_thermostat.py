@@ -9,10 +9,15 @@ CMD_ECO = "sdm.devices.commands.ThermostatEco.SetMode"
 CMD_HEAT = "sdm.devices.commands.ThermostatTemperatureSetpoint.SetHeat"
 CMD_COOL = "sdm.devices.commands.ThermostatTemperatureSetpoint.SetCool"
 CMD_RANGE = "sdm.devices.commands.ThermostatTemperatureSetpoint.SetRange"
+CMD_FAN = "sdm.devices.commands.Fan.SetTimer"
 
 MODE_TO_IDX = {"OFF": 0, "HEAT": 1, "COOL": 2, "HEATCOOL": 3}
 IDX_TO_MODE = {v: k for k, v in MODE_TO_IDX.items()}
 HVAC_TO_IDX = {"OFF": 0, "HEATING": 1, "COOLING": 2}
+FAN_TO_IDX = {"OFF": 0, "ON": 1}
+FAN_UNAVAILABLE = 2
+FAN_DEFAULT_MINUTES = 15
+FAN_MAX_MINUTES = 720
 UOM_C = 4
 UOM_F = 17
 
@@ -44,6 +49,18 @@ def to_celsius(value, uom, scale):
     return round(float(value), 2)
 
 
+def step_setpoint(celsius, direction, scale):
+    """Return (value, uom) one step above (+1) or below (-1) a target.
+
+    One step is 1 degree F or 0.5 degree C, kept inside the editor limits.
+    """
+    if scale == "FAHRENHEIT":
+        value = round(c_to_f(celsius)) + direction
+        return max(50, min(90, value)), UOM_F
+    value = round(float(celsius) * 2) / 2.0 + 0.5 * direction
+    return max(10.0, min(32.0, value)), UOM_C
+
+
 class NestThermostat(udi_interface.Node):
     id = "nest_thermostat"
     drivers = [
@@ -54,6 +71,7 @@ class NestThermostat(udi_interface.Node):
         {'driver': 'CLISPC', 'value': 0, 'uom': 17, 'name': 'Cool Setpoint'},
         {'driver': 'CLIHCS', 'value': 0, 'uom': 25, 'name': 'Heating/Cooling State'},
         {'driver': 'CLIEMD', 'value': 0, 'uom': 25, 'name': 'Eco Mode'},
+        {'driver': 'CLIFSO', 'value': 0, 'uom': 25, 'name': 'Fan Timer'},
         {'driver': 'CONNECTED', 'value': 0, 'uom': 25, 'name': 'Connection'},
     ]
 
@@ -102,6 +120,10 @@ class NestThermostat(udi_interface.Node):
             hvac = (t.get(TRAIT + "ThermostatHvac") or {}).get("status")
             if hvac:
                 self.setDriver('CLIHCS', HVAC_TO_IDX.get(hvac, 0), uom=25)
+
+            if t:
+                timer = (t.get(TRAIT + "Fan") or {}).get("timerMode")
+                self.setDriver('CLIFSO', FAN_TO_IDX.get(timer, FAN_UNAVAILABLE), uom=25)
 
             sp = t.get(TRAIT + "ThermostatTemperatureSetpoint") or {}
             if sp.get("heatCelsius") is not None:
@@ -174,6 +196,17 @@ class NestThermostat(udi_interface.Node):
             LOGGER.warning("Cannot set the %s target while the thermostat is in %s mode.",
                            which, self.mode)
 
+    def _nudge(self, which, direction):
+        # Read first so a change made at the thermostat is not overwritten.
+        self.refresh_state()
+        current = self.heat_c if which == "heat" else self.cool_c
+        if current is None:
+            LOGGER.warning("The %s target is not known (mode %s, Eco %s), nothing changed.",
+                           which, self.mode, self.eco)
+            return
+        value, uom = step_setpoint(current, direction, self.scale)
+        self._set_setpoint(which, {"value": value, "uom": uom})
+
     def set_mode(self, command):
         value = self._value(command)
         if value is None:
@@ -190,6 +223,29 @@ class NestThermostat(udi_interface.Node):
     def set_cool(self, command):
         self._set_setpoint("cool", command)
 
+    def heat_up(self, command=None):
+        self._nudge("heat", 1)
+
+    def heat_down(self, command=None):
+        self._nudge("heat", -1)
+
+    def cool_up(self, command=None):
+        self._nudge("cool", 1)
+
+    def cool_down(self, command=None):
+        self._nudge("cool", -1)
+
+    def fan_on(self, command=None):
+        try:
+            minutes = float((command or {}).get('value'))
+        except (TypeError, ValueError):
+            minutes = FAN_DEFAULT_MINUTES
+        minutes = max(1, min(FAN_MAX_MINUTES, int(round(minutes))))
+        self._execute(CMD_FAN, {"timerMode": "ON", "duration": "%ds" % (minutes * 60)})
+
+    def fan_off(self, command=None):
+        self._execute(CMD_FAN, {"timerMode": "OFF"})
+
     def set_eco(self, command):
         value = self._value(command)
         if value is None:
@@ -203,6 +259,12 @@ class NestThermostat(udi_interface.Node):
         "CLIMD": set_mode,
         "CLISPH": set_heat,
         "CLISPC": set_cool,
+        "HEAT_UP": heat_up,
+        "HEAT_DOWN": heat_down,
+        "COOL_UP": cool_up,
+        "COOL_DOWN": cool_down,
+        "FAN_ON": fan_on,
+        "FAN_OFF": fan_off,
         "CLIEMD": set_eco,
         "QUERY": query_cmd,
     }

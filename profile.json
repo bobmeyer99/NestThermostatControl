@@ -103,6 +103,32 @@
       ]
     },
     {
+      "id": "nest_fan",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "Off",
+            "1": "On",
+            "2": "Not Available"
+          }
+        }
+      ]
+    },
+    {
+      "id": "nest_fan_minutes",
+      "ranges": [
+        {
+          "uom": "45",
+          "min": 1,
+          "max": 720,
+          "step": 1,
+          "prec": 0
+        }
+      ]
+    },
+    {
       "id": "ED_CONTROLLER_ST",
       "ranges": [
         {
@@ -183,6 +209,11 @@
           "editor": "nest_eco"
         },
         {
+          "id": "CLIFSO",
+          "name": "Fan Timer",
+          "editor": "nest_fan"
+        },
+        {
           "id": "CONNECTED",
           "name": "Connection",
           "editor": "nest_online"
@@ -229,6 +260,48 @@
                 "init": "CLISPC"
               }
             ]
+          },
+          {
+            "id": "HEAT_UP",
+            "name": "Heat Up",
+            "native": "false",
+            "parameters": []
+          },
+          {
+            "id": "HEAT_DOWN",
+            "name": "Heat Down",
+            "native": "false",
+            "parameters": []
+          },
+          {
+            "id": "COOL_UP",
+            "name": "Cool Up",
+            "native": "false",
+            "parameters": []
+          },
+          {
+            "id": "COOL_DOWN",
+            "name": "Cool Down",
+            "native": "false",
+            "parameters": []
+          },
+          {
+            "id": "FAN_ON",
+            "name": "Fan On",
+            "native": "false",
+            "parameters": [
+              {
+                "id": "",
+                "editor": "nest_fan_minutes",
+                "optional": false
+              }
+            ]
+          },
+          {
+            "id": "FAN_OFF",
+            "name": "Fan Off",
+            "native": "false",
+            "parameters": []
           },
           {
             "id": "CLIEMD",

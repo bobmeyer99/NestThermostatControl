@@ -50,6 +50,33 @@ def test_conversions():
     assert nest_thermostat.to_celsius(21, None, "CELSIUS") == 21.0
 
 
+def test_step_setpoint():
+    step = nest_thermostat.step_setpoint
+    assert step(20.0, 1, "FAHRENHEIT") == (69, 17)
+    assert step(20.0, -1, "FAHRENHEIT") == (67, 17)
+    assert step(20.0, 1, "CELSIUS") == (20.5, 4)
+    assert step(32.0, 1, "CELSIUS") == (32.0, 4)
+    assert step(10.0, -1, "FAHRENHEIT") == (50, 17)
+
+
+def test_fan_commands():
+    sent = []
+
+    class Fake:
+        def _execute(self, command, p):
+            sent.append(p)
+
+    node = nest_thermostat.NestThermostat
+    node.fan_on(Fake(), {"value": "30"})
+    node.fan_on(Fake(), {})
+    node.fan_on(Fake(), {"value": "5000"})
+    node.fan_off(Fake())
+    assert sent == [{"timerMode": "ON", "duration": "1800s"},
+                    {"timerMode": "ON", "duration": "900s"},
+                    {"timerMode": "ON", "duration": "43200s"},
+                    {"timerMode": "OFF"}]
+
+
 def test_node_address_is_short_and_stable():
     a = nest_api.node_address("enterprises/p/devices/abc")
     assert a == nest_api.node_address("enterprises/p/devices/abc")
